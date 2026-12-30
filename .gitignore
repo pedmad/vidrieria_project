@@ -1,1 +1,9 @@
 .venv/
+Docs/
+.opencode/
+AGENTS.md
+__pycache__/
+Presupuestos/
+build/
+dist/
+*.spec

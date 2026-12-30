@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 180" width="220" height="180" role="img" aria-label="Vidriería Central">
+  <!-- Panel trasero de cristal (más claro) -->
+  <polygon points="88,28 164,4 164,132 88,162" fill="#dde7f0" />
+  <!-- Reflejo sutil en el borde del cristal trasero -->
+  <polygon points="88,28 164,4 164,18 88,42" fill="#e8eff6" opacity="0.7" />
+  <!-- Panel delantero de cristal -->
+  <polygon points="36,38 122,4 122,138 36,174" fill="#aabfd4" />
+  <!-- Borde luminoso sutil del cristal delantero -->
+  <line x1="36" y1="38" x2="122" y2="4" stroke="#c3d4e4" stroke-width="1.2" />
+  <!-- Texto superior: VIDRIERIA -->
+  <text x="80" y="75"
+        font-family="'Segoe UI Variable', 'Segoe UI', system-ui, Arial, sans-serif"
+        font-size="14"
+        font-weight="400"
+        letter-spacing="1.4"
+        fill="#1e242b"
+        text-anchor="middle">VIDRIERIA</text>
+  <!-- Texto principal: C E N T R A L -->
+  <text x="110" y="101"
+        font-family="'Segoe UI Variable', 'Segoe UI', system-ui, Arial, sans-serif"
+        font-size="25"
+        font-weight="400"
+        letter-spacing="7.5"
+        fill="#161b22"
+        text-anchor="middle">CENTRAL</text>
+</svg>
