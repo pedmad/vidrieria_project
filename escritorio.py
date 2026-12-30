@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.request import Request, urlopen
 
 # En ejecutables Windows sin consola (--noconsole), stdout y stderr son None
@@ -19,20 +20,35 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-import uvicorn
-import webview
-
-from cotizador import almacenamiento
-from cotizador.calculos import calcular_presupuesto
-from cotizador.pdf_service import generar_pdf_bytes
 from cotizador.rutas import obtener_carpeta_perfil_webview, obtener_directorio_static
-from cotizador.schemas import PresupuestoEntrada
-from main import app
+
+if TYPE_CHECKING:
+    import uvicorn
+    import webview
 
 TITULO_VENTANA = "Vidriería Central — Presupuestos"
 APP_USER_MODEL_ID = "VidrieriaCentral.Presupuestos.App"
 _MUTEX_UNICIDAD = None
 _ICONO_WINFORMS_REF = None
+
+_HTML_CARGA_INICIAL = (
+    "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'>"
+    "<style>"
+    "html,body{margin:0;height:100%;background:#f3f2f1;color:#201f1e;"
+    "font-family:'Segoe UI',system-ui,sans-serif;display:flex;"
+    "align-items:center;justify-content:center;overflow:hidden}"
+    ".caja{text-align:center}"
+    ".punto{width:28px;height:28px;margin:0 auto 12px;border:3px solid #d1d1d1;"
+    "border-top-color:#0078d4;border-radius:50%;animation:g .7s linear infinite}"
+    "@keyframes g{to{transform:rotate(360deg)}}"
+    ".t{font-size:15px;font-weight:600;margin:0}"
+    ".s{font-size:12px;color:#605e5c;margin:4px 0 0}"
+    "</style></head><body><div class='caja'>"
+    "<div class='punto'></div>"
+    "<p class='t'>Vidriería Central</p>"
+    "<p class='s'>Abriendo presupuestos...</p>"
+    "</div></body></html>"
+)
 
 _CODIGOS_REDIMENSION_WIN32: dict[str, int] = {
     "w": 10,   # HTLEFT
@@ -78,15 +94,15 @@ def _obtener_puerto_libre() -> int:
         return int(sock.getsockname()[1])
 
 
-def _esperar_servidor(puerto: int, timeout_seg: float = 10.0) -> bool:
+def _esperar_servidor(puerto: int, timeout_seg: float = 12.0) -> bool:
     """Espera hasta que el servidor FastAPI acepte conexiones locales."""
     inicio = time.monotonic()
     while (time.monotonic() - inicio) < timeout_seg:
         try:
-            with socket.create_connection(("127.0.0.1", puerto), timeout=0.2):
+            with socket.create_connection(("127.0.0.1", puerto), timeout=0.15):
                 return True
         except OSError:
-            time.sleep(0.02)
+            time.sleep(0.015)
     return False
 
 
@@ -144,6 +160,11 @@ def _aplicar_icono_ventana_winforms(form, ruta_icono: Path | None) -> None:
 
 def _guardar_pdf_temporal_compartir(datos_presupuesto: dict) -> Path:
     """Genera el PDF actualizado con su nombre limpio en una carpeta temporal dedicada."""
+    from cotizador import almacenamiento
+    from cotizador.calculos import calcular_presupuesto
+    from cotizador.pdf_service import generar_pdf_bytes
+    from cotizador.schemas import PresupuestoEntrada
+
     carpeta_temp = Path(tempfile.gettempdir()) / "VidrieriaCentral_Compartir"
     carpeta_temp.mkdir(parents=True, exist_ok=True)
 
@@ -200,12 +221,29 @@ def _aplicar_esquinas_redondeadas_win11(hwnd: int) -> None:
         pass
 
 
+class _ControladorServidor:
+    """Mantiene la referencia al servidor FastAPI arrancado en paralelo."""
+
+    def __init__(self, servidor: uvicorn.Server) -> None:
+        self.servidor = servidor
+        self.error: str | None = None
+
+    def iniciar(self) -> None:
+        try:
+            self.servidor.run()
+        except Exception as exc:
+            self.error = str(exc)
+
+    def detener(self) -> None:
+        self.servidor.should_exit = True
+
+
 class PuenteVentanaEscritorio:
     """API nativa expuesta a JavaScript mediante window.pywebview.api."""
 
-    def __init__(self, servidor: uvicorn.Server) -> None:
+    def __init__(self, controlador: _ControladorServidor) -> None:
         self._ventana: webview.Window | None = None
-        self._servidor = servidor
+        self._controlador = controlador
 
     def vincular_ventana(self, ventana: webview.Window) -> None:
         self._ventana = ventana
@@ -271,16 +309,20 @@ class PuenteVentanaEscritorio:
             pass
 
     def cerrar_ventana(self) -> None:
-        self._servidor.should_exit = True
+        self._controlador.detener()
         if self._ventana is not None:
             self._ventana.destroy()
 
     def copiar_a_descargas(self, id_archivo: str) -> str:
         """Copia el PDF recién guardado a la carpeta Descargas del usuario."""
+        from cotizador import almacenamiento
+
         return almacenamiento.copiar_pdf_a_descargas(id_archivo)
 
     def abrir_pdf_sistema(self, id_archivo: str) -> str:
         """Abre un presupuesto guardado con el lector PDF predeterminado de Windows."""
+        from cotizador import almacenamiento
+
         return almacenamiento.abrir_archivo_pdf_en_sistema(id_archivo)
 
     def copiar_portapapeles(self, texto: str) -> bool:
@@ -341,7 +383,7 @@ class PuenteVentanaEscritorio:
 
 def _configurar_eventos_nativos(
     ventana: webview.Window,
-    servidor: uvicorn.Server,
+    controlador: _ControladorServidor,
     ruta_icono: Path | None = None,
 ) -> None:
     """Ajusta menús contextuales, ícono oficial, bordes DWM y estado maximizado."""
@@ -393,7 +435,7 @@ def _configurar_eventos_nativos(
             pass
 
     def al_cerrar() -> None:
-        servidor.should_exit = True
+        controlador.detener()
 
     ventana.events.shown += al_mostrar
     ventana.events.loaded += al_cargar
@@ -404,13 +446,13 @@ def _configurar_eventos_nativos(
 
 def _ejecutar_autoprueba(
     ventana: webview.Window,
-    evento_carga: threading.Event,
+    evento_carga_app: threading.Event,
     puerto: int,
     resultado: dict,
 ) -> None:
     """Verifica el motor Chromium, DOM, API y generación de PDF dentro del ejecutable."""
     try:
-        if not evento_carga.wait(timeout=15.0):
+        if not evento_carga_app.wait(timeout=15.0):
             raise RuntimeError("Tiempo agotado esperando la carga de WebView2 (Chromium).")
 
         time.sleep(0.35)
@@ -487,10 +529,15 @@ def iniciar_aplicacion_escritorio(
     modo_autoprueba: bool = False,
     ruta_resultado_autoprueba: str | None = None,
 ) -> int:
-    """Inicia el servidor local en segundo plano y abre la ventana nativa Chromium."""
+    """Arranca FastAPI en paralelo con WebView2 y abre la ventana nativa Chromium."""
     _configurar_identidad_barra_tareas()
     if not modo_autoprueba and not _verificar_instancia_unica():
         return 0
+
+    # Importar en el hilo principal evita el deadlock con pythonnet/CLR
+    import uvicorn
+    import webview
+    from main import app
 
     puerto = _obtener_puerto_libre()
     config_uvicorn = uvicorn.Config(
@@ -500,27 +547,23 @@ def iniciar_aplicacion_escritorio(
         log_config=None,
         access_log=False,
     )
-    servidor = uvicorn.Server(config_uvicorn)
+    controlador = _ControladorServidor(uvicorn.Server(config_uvicorn))
     hilo_servidor = threading.Thread(
-        target=servidor.run,
+        target=controlador.iniciar,
         name="ServidorVidrieriaCentral",
         daemon=True,
     )
     hilo_servidor.start()
 
-    if not _esperar_servidor(puerto):
-        servidor.should_exit = True
-        return 1
-
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
 
-    puente = PuenteVentanaEscritorio(servidor)
+    puente = PuenteVentanaEscritorio(controlador)
     url_inicio = f"http://127.0.0.1:{puerto}/?escritorio=1"
 
     ventana = webview.create_window(
         title=TITULO_VENTANA,
-        url=url_inicio,
+        html=_HTML_CARGA_INICIAL,
         js_api=puente,
         width=1360,
         height=860,
@@ -534,23 +577,38 @@ def iniciar_aplicacion_escritorio(
     ruta_icono = obtener_directorio_static() / "assets" / "icono_vidrieria_central.ico"
     icono_arg = str(ruta_icono) if ruta_icono.exists() else None
     puente.vincular_ventana(ventana)
-    _configurar_eventos_nativos(ventana, servidor, ruta_icono)
+    _configurar_eventos_nativos(ventana, controlador, ruta_icono)
     carpeta_perfil = str(obtener_carpeta_perfil_webview())
 
     resultado_prueba: dict = {"ok": False}
-    evento_carga = threading.Event()
-    if modo_autoprueba:
-        ventana.events.loaded += lambda: evento_carga.set()
+    evento_carga_app = threading.Event()
+    navegacion_iniciada = threading.Event()
 
-    funcion_inicio = (
-        (lambda: _ejecutar_autoprueba(ventana, evento_carga, puerto, resultado_prueba))
-        if modo_autoprueba
-        else None
-    )
+    def _al_cargar_pagina() -> None:
+        if navegacion_iniciada.is_set():
+            evento_carga_app.set()
+
+    if modo_autoprueba:
+        ventana.events.loaded += _al_cargar_pagina
+
+    def _conectar_al_iniciar() -> None:
+        if not _esperar_servidor(puerto):
+            if modo_autoprueba:
+                resultado_prueba["ok"] = False
+                resultado_prueba["error"] = controlador.error or "Tiempo agotado iniciando el servidor local."
+                try:
+                    ventana.destroy()
+                except Exception:
+                    pass
+            return
+        navegacion_iniciada.set()
+        ventana.load_url(url_inicio)
+        if modo_autoprueba:
+            _ejecutar_autoprueba(ventana, evento_carga_app, puerto, resultado_prueba)
 
     try:
         webview.start(
-            func=funcion_inicio,
+            func=_conectar_al_iniciar,
             gui="edgechromium",
             debug=False,
             private_mode=False,
@@ -558,7 +616,7 @@ def iniciar_aplicacion_escritorio(
             icon=icono_arg,
         )
     finally:
-        servidor.should_exit = True
+        controlador.detener()
 
     if modo_autoprueba:
         if ruta_resultado_autoprueba:

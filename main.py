@@ -21,11 +21,13 @@ app = FastAPI(
 
 @app.middleware("http")
 async def evitar_cache_interfaz(request: Request, call_next):
-    """Evita que el navegador mezcle un index.html nuevo con un app.js viejo en caché."""
+    """Evita mezclar versiones HTML/JS/CSS y cachea activos fijos (logo y firma)."""
     response = await call_next(request)
     ruta = request.url.path
     if ruta == "/" or ruta.endswith((".js", ".css", ".html")):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    elif ruta.startswith("/static/assets/"):
+        response.headers["Cache-Control"] = "public, max-age=86400"
     return response
 
 app.include_router(presupuestos_router)

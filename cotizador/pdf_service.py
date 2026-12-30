@@ -1,22 +1,8 @@
 """Generador de PDF vectorial autoajustable fiel a la plantilla de Vidriería Central."""
 
+from functools import lru_cache
 from io import BytesIO
 from xml.sax.saxutils import escape
-
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A3, LETTER
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import inch
-from reportlab.platypus import (
-    Image as RLImage,
-    KeepTogether,
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
-)
 
 from cotizador.calculos import formatear_moneda
 from cotizador.rutas import obtener_directorio_static
@@ -24,14 +10,66 @@ from cotizador.schemas import ConfiguracionHoja, PresupuestoCalculado
 
 RUTA_FIRMA = obtener_directorio_static() / "assets" / "firma_lic_marian.png"
 
-COLOR_BARRA_SUPERIOR = colors.HexColor("#7c8ea6")
-COLOR_BARRA_INFERIOR = colors.HexColor("#1f3864")
-COLOR_PANEL_FRONTAL = colors.HexColor("#aabfd4")
-COLOR_PANEL_TRASERO = colors.HexColor("#dde7f0")
-COLOR_REFLEJO = colors.HexColor("#c3d4e4")
-COLOR_TEXTO_OSCURO = colors.HexColor("#1b1f24")
-COLOR_TEXTO_CONTACTO = colors.HexColor("#4b5563")
-COLOR_BORDE_TABLA = colors.HexColor("#111111")
+COLOR_BARRA_SUPERIOR = None
+COLOR_BARRA_INFERIOR = None
+COLOR_PANEL_FRONTAL = None
+COLOR_PANEL_TRASERO = None
+COLOR_REFLEJO = None
+COLOR_TEXTO_OSCURO = None
+COLOR_TEXTO_CONTACTO = None
+COLOR_BORDE_TABLA = None
+TAMANOS_HOJA = None
+
+
+@lru_cache(maxsize=1)
+def _cargar_reportlab():
+    """Importa ReportLab bajo demanda para acelerar el arranque de la aplicación."""
+    global COLOR_BARRA_SUPERIOR, COLOR_BARRA_INFERIOR, COLOR_PANEL_FRONTAL
+    global COLOR_PANEL_TRASERO, COLOR_REFLEJO, COLOR_TEXTO_OSCURO
+    global COLOR_TEXTO_CONTACTO, COLOR_BORDE_TABLA, TAMANOS_HOJA
+
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
+    from reportlab.lib.pagesizes import A3, LETTER
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import inch
+    from reportlab.platypus import (
+        Image as RLImage,
+        KeepTogether,
+        Paragraph,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
+
+    COLOR_BARRA_SUPERIOR = colors.HexColor("#7c8ea6")
+    COLOR_BARRA_INFERIOR = colors.HexColor("#1f3864")
+    COLOR_PANEL_FRONTAL = colors.HexColor("#aabfd4")
+    COLOR_PANEL_TRASERO = colors.HexColor("#dde7f0")
+    COLOR_REFLEJO = colors.HexColor("#c3d4e4")
+    COLOR_TEXTO_OSCURO = colors.HexColor("#1b1f24")
+    COLOR_TEXTO_CONTACTO = colors.HexColor("#4b5563")
+    COLOR_BORDE_TABLA = colors.HexColor("#111111")
+    TAMANOS_HOJA = {"carta": LETTER, "a3": A3}
+
+    return {
+        "colors": colors,
+        "TA_CENTER": TA_CENTER,
+        "TA_JUSTIFY": TA_JUSTIFY,
+        "TA_LEFT": TA_LEFT,
+        "TA_RIGHT": TA_RIGHT,
+        "LETTER": LETTER,
+        "ParagraphStyle": ParagraphStyle,
+        "inch": inch,
+        "RLImage": RLImage,
+        "KeepTogether": KeepTogether,
+        "Paragraph": Paragraph,
+        "SimpleDocTemplate": SimpleDocTemplate,
+        "Spacer": Spacer,
+        "Table": Table,
+        "TableStyle": TableStyle,
+    }
 
 
 def _dibujar_logo_vectorial(canvas, x: float, y: float, escala: float = 0.50) -> None:
@@ -112,12 +150,6 @@ def _dibujar_iconos_contacto(canvas, x: float, y_top: float, line_step: float) -
     canvas.line(x + 3.0, my + 2.3, x, my - 0.1)
 
     canvas.restoreState()
-
-
-TAMANOS_HOJA = {
-    "carta": LETTER,
-    "a3": A3,
-}
 
 
 def _crear_encabezado_y_pie(config: ConfiguracionHoja):
@@ -247,6 +279,23 @@ def generar_pdf_bytes(
     config: ConfiguracionHoja,
 ) -> bytes:
     """Genera el PDF completo en memoria con autoajuste de densidad y páginas."""
+    rl = _cargar_reportlab()
+    colors = rl["colors"]
+    TA_CENTER = rl["TA_CENTER"]
+    TA_JUSTIFY = rl["TA_JUSTIFY"]
+    TA_LEFT = rl["TA_LEFT"]
+    TA_RIGHT = rl["TA_RIGHT"]
+    LETTER = rl["LETTER"]
+    ParagraphStyle = rl["ParagraphStyle"]
+    inch = rl["inch"]
+    RLImage = rl["RLImage"]
+    KeepTogether = rl["KeepTogether"]
+    Paragraph = rl["Paragraph"]
+    SimpleDocTemplate = rl["SimpleDocTemplate"]
+    Spacer = rl["Spacer"]
+    Table = rl["Table"]
+    TableStyle = rl["TableStyle"]
+
     buffer = BytesIO()
     pagesize = TAMANOS_HOJA.get(presupuesto.tamano_hoja, LETTER)
     es_a3 = presupuesto.tamano_hoja == "a3"

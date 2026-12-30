@@ -1841,11 +1841,13 @@ async function iniciar() {
   estado.suprimirRegistroCambios = true;
   $("input-fecha").value = fechaHoyIso();
   $("input-nombre-archivo").value = "PRESUP";
+  // Lanzar petición de configuración en paralelo mientras se arma la interfaz
+  const promesaConfig = cargarConfiguracion(true);
   vincularEventos();
   renderizarTablaEditor();
 
   try {
-    await cargarConfiguracion(true);
+    await promesaConfig;
   } catch (err) {
     mostrarNotificacion(err.message, true);
   }
